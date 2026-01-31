@@ -1,0 +1,74 @@
+name: Moderador Automático (Anti-Spam e Ofensas)
+
+on:
+  discussion_comment:
+    types: [created, edited]
+
+jobs:
+  moderate:
+    runs-on: ubuntu-latest
+    permissions:
+      discussions: write
+    steps:
+      - name: Analisar Comentário
+        uses: actions/github-script@v6
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            // --- 🔴 LISTA DE BLOQUEIO ---
+            const badWords = [
+              // SPAM E GOLPES
+              'spam', 'golpe', 'ganhe dinheiro', 'crypto', 'bitcoin', 'clique aqui',
+              'forex', 'investimento', 'fature', 'renda extra', 'telegram', 'whatsapp',
+              'seguidores', 'promoção', 'sorteio', 'grátis', 'xxx', 'adulto', 'cassino',
+              
+              // OFENSAS GERAIS E XINGAMENTOS (PT-BR)
+              'merda', 'bosta', 'caralho', 'porra', 'foda', 'foder', 'fudido',
+              'puta', 'puto', 'piranha', 'vagabunda', 'vagabundo',
+              'corno', 'cornos', 'idiota', 'imbecil', 'trouxa', 'babaca', 'otário',
+              'arrombado', 'arrombada', 'escroto', 'escrota', 'lixo',
+              
+              // TERMOS ANATÔMICOS/SEXUAIS OFENSIVOS
+              'pau', 'pinto', 'buceta', 'xoxota', 'cu', 'cú', 'piroca', 'cacete',
+              'rola', 'chupa', 'chupar', 'gozar', 'gozo', 'boquete', 'siririca',
+              'fela da puta', 'filho da puta', 'vsf', 'vtnc'
+            ];
+            // ------------------------------------------
+
+            const body = context.payload.comment.body;
+            const commentId = context.payload.comment.id;
+            
+            // Cria uma Regex para buscar apenas palavras inteiras (\b)
+            // Isso evita banir "curto" por causa de "cu" ou "computador" por causa de "puta"
+            // O flag 'i' torna a busca case-insensitive (ignora maiúsculas/minúsculas)
+            const escapeRegExp = (string) => string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const pattern = new RegExp(`\\b(${badWords.map(escapeRegExp).join('|')})\\b`, 'i');
+
+            // Testa o corpo do comentário contra a regex
+            const hasBadWord = pattern.test(body);
+
+            if (hasBadWord) {
+              console.log(`🚨 Comentário ${commentId} contém termo proibido. Iniciando remoção...`);
+              
+              const mutation = `
+                mutation($id: ID!) {
+                  deleteDiscussionComment(input: {id: $id}) {
+                    clientMutationId
+                  }
+                }
+              `;
+              
+              const nodeId = context.payload.comment.node_id;
+              
+              try {
+                await github.graphql(mutation, {
+                  id: nodeId
+                });
+                console.log("✅ Comentário ofensivo/spam removido com sucesso.");
+              } catch (error) {
+                console.error("❌ Erro ao tentar remover:", error);
+              }
+
+            } else {
+              console.log("👍 Comentário aprovado.");
+            }
